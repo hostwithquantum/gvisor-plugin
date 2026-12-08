@@ -1,26 +1,31 @@
-FROM alpine as build
-# ARG VERSION=20230313 does not work, dunno why...
-ARG VERSION=latest
+# The build stage only downloads files, so it runs on the build platform (no QEMU needed).
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS build
+
+# gVisor release, see https://gvisor.dev/docs/user_guide/install/#specific-release
+# This is the single source for the version (Makefile and CI read it from here).
+ARG GVISOR_VERSION=20261130.0
 ARG TARGETARCH
 
-ENV URL=https://storage.googleapis.com/gvisor/releases/release/${VERSION}
+WORKDIR /artifacts
 
-RUN case $(uname -m) in amd64|x86_64) ARCH="x86_64" ;; arm64|aarch64) ARCH="aarch64" ;; esac  && \
-    wget ${URL}/${ARCH}/runsc ${URL}/${ARCH}/runsc.sha512 ${URL}/${ARCH}/containerd-shim-runsc-v1 ${URL}/${ARCH}/containerd-shim-runsc-v1.sha512
-
-RUN sha512sum -c runsc.sha512 -c containerd-shim-runsc-v1.sha512 && \
-    rm -f *.sha512 && \
-    chmod a+rx runsc containerd-shim-runsc-v1
-
-
-
-FROM alpine
-RUN mkdir /artifacts
-COPY --from=build /runsc /artifacts/runsc
-COPY --from=build /containerd-shim-runsc-v1 /artifacts/containerd-shim-runsc-v1
+# The tarball holds runsc, containerd-shim-runsc-v1 and gvisor-bin/ (sidecar binaries).
+RUN case "${TARGETARCH}" in \
+      amd64) ARCH="x86_64" ;; \
+      arm64) ARCH="aarch64" ;; \
+      *) echo "unsupported arch: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac && \
+    URL="https://storage.googleapis.com/gvisor/releases/release/${GVISOR_VERSION}/${ARCH}" && \
+    wget -q "${URL}/gvisor.tar.bz2" "${URL}/gvisor.tar.bz2.sha512" && \
+    sha512sum -c gvisor.tar.bz2.sha512 && \
+    tar -xjf gvisor.tar.bz2 && \
+    rm -f gvisor.tar.bz2 gvisor.tar.bz2.sha512 && \
+    chmod -R a+rX .
 
 COPY gvisor.toml /artifacts/gvisor.toml
-COPY --chmod=755 install.sh /bin/install.sh
 
+
+FROM alpine:3.25
+COPY --from=build /artifacts /artifacts
+COPY --chmod=755 install.sh /bin/install.sh
 
 CMD ["/bin/install.sh"]
