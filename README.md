@@ -4,16 +4,31 @@ This repo provides a plugin "installer" for k0s to setup [gVisor runtime](https:
 
 It leverages the new k0s containerd plugin "framework" to dynamically configure k0s managed containerd.
 
+## Requirements
+
+- k0s 1.36 or newer (containerd 2, config `version = 3`)
+- Linux 5.6 or newer on the nodes
+
 ## Running the installer
 
-Check the example manifest in [manifests/](manifests/) directory.
+Apply the manifest from the latest release:
+
+```sh
+kubectl apply -f https://github.com/hostwithquantum/gvisor-plugin/releases/latest/download/manifest.yaml
+```
+
+The manifest in [manifests/](manifests/) is the template for it.
 
 Essentially it runs as a `DaemonSet` and does the following:
 
-- Drops gVisor binaries into k0s bin dir at `/var/lib/k0s/bin`
+- Drops gVisor binaries (`runsc`, `containerd-shim-runsc-v1`, `gvisor-bin/`) into k0s bin dir at `/var/lib/k0s/bin`
 - Drops gVisor CRI plugin configuration into `/etc/k0s/containerd.d/`
 
 Once k0s sees the drop-in configuration it will automatically reload the containerd configuration.
+
+The installer checks the node's `containerd --version` first.
+On containerd 1 (k0s 1.35 and older) it stops with an error and writes nothing.
+If your cluster has such nodes, keep the installer off them with a `nodeSelector`.
 
 If you do not wish to install gVisor on all worker nodes you can customize the manifest with your own `nodeSelector`.
 
@@ -44,6 +59,27 @@ $ kubectl exec -it  nginx-gvisor -- dmesg
 
 Vóila, now your Nginx is executed using gVisor.
 
+
+## Releases
+
+The gVisor version is pinned in the [Dockerfile](Dockerfile) (`GVISOR_VERSION`).
+To update gVisor, change it there and in [manifests/manifest.yaml](manifests/manifest.yaml).
+
+Each merge to `main` pushes these images to `r.planetary-quantum.com/runway-public/k0s-gvisor-plugin`:
+
+- `<gvisor version>-<run number>` (fixed, used by the release manifest)
+- `<gvisor version>` and `latest` (moving)
+
+It also creates a GitHub release with the pinned `manifest.yaml` attached.
+
+## Development
+
+```sh
+make build    # build the image
+make test     # run the installer against .dev/test
+make lint     # shellcheck, hadolint, actionlint (via docker)
+make run-dev  # run the installer into .dev/
+```
 
 ## Supported archs
 

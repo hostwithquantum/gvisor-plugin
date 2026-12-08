@@ -14,7 +14,7 @@ spec:
     spec:
       initContainers:
         - name: gvisor-installer
-          image: quay.io/k0sproject/k0s-gvisor-plugin:main
+          image: r.planetary-quantum.com/runway-public/k0s-gvisor-plugin:20261130.0
           securityContext:
             privileged: true
           volumeMounts:
@@ -26,7 +26,7 @@ spec:
         # We need one dummy container as DaemonSet do not allow to
         # run pods with restartPolicy other than Always ¯\_(ツ)_/¯
         - name: dummy
-          image: registry.k8s.io/pause:3.6
+          image: registry.k8s.io/pause:3.10.2
       volumes:
         - name: bin
           hostPath:
@@ -37,7 +37,7 @@ spec:
             path: /etc/k0s/containerd.d/
             type: Directory
 ---
-apiVersion: node.k8s.io/v1beta1
+apiVersion: node.k8s.io/v1
 kind: RuntimeClass
 metadata:
   name: gvisor

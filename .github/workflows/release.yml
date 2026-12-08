@@ -1,0 +1,75 @@
+name: release
+
+# Each merge to main pushes the image and creates a GitHub release
+# named v<gvisor version>-<run number>, with the pinned manifest attached.
+on:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+concurrency: release
+
+env:
+  IMAGE: r.planetary-quantum.com/runway-public/k0s-gvisor-plugin
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - id: load-registry-credentials
+        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+        with:
+          export-env: false
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_RUNWAYOSS_SERVICE_ACCOUNT }}
+          REGISTRY_USERNAME: op://RunwayOSS/robot-harbor-runway-public/username
+          REGISTRY_PASSWORD: op://RunwayOSS/robot-harbor-runway-public/password
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: version
+        run: |
+          gvisor="$(make -s gvisor-version)"
+          test -n "${gvisor}"
+          echo "gvisor=${gvisor}" >> "${GITHUB_OUTPUT}"
+          echo "release=${gvisor}-${GITHUB_RUN_NUMBER}" >> "${GITHUB_OUTPUT}"
+
+      - run: make test
+
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: r.planetary-quantum.com
+          username: ${{ steps.load-registry-credentials.outputs.REGISTRY_USERNAME }}
+          password: ${{ steps.load-registry-credentials.outputs.REGISTRY_PASSWORD }}
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.release }}
+            ${{ env.IMAGE }}:${{ steps.version.outputs.gvisor }}
+            ${{ env.IMAGE }}:latest
+
+      - run: make release-manifest VERSION="${RELEASE}"
+        env:
+          RELEASE: ${{ steps.version.outputs.release }}
+
+      - name: Create GitHub release
+        run: |
+          gh release create "v${RELEASE}" dist/manifest.yaml \
+            --target "${GITHUB_SHA}" \
+            --title "v${RELEASE}" \
+            --notes "gVisor \`${GVISOR}\`, image \`${IMAGE}:${RELEASE}\`" \
+            --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ steps.version.outputs.release }}
+          GVISOR: ${{ steps.version.outputs.gvisor }}
