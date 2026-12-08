@@ -13,6 +13,17 @@ install_file() {
     mv -f "${dst}.new" "${dst}"
 }
 
+# Only containerd 2 (k0s 1.36 and newer) is supported.
+# The config is version 3, containerd 1 cannot read it. So stop before anything is written.
+containerd_version="$("${BIN_DIR}/containerd" --version | awk '{print $3}')"
+case "${containerd_version}" in
+    v2.*) ;;
+    *)
+        echo "unsupported containerd version '${containerd_version}', need 2.x (k0s 1.36 or newer)" >&2
+        exit 1
+        ;;
+esac
+
 echo "Installing gVisor binaries to ${BIN_DIR}"
 
 # runsc looks for its sidecar binaries in gvisor-bin/ next to itself.
